@@ -47,6 +47,9 @@ DEFAULT_CONFIG = {
     "output_language": "한국어",
     "output_dir": str(Path.home() / "Documents" / "DragPaper"),
     "extra_instructions": "",
+    # 화면
+    "theme": "system",                 # system | light | dark
+    "window_geometry": "",
 }
 
 

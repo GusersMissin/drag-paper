@@ -5,102 +5,104 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-여기저기서 드래그(또는 복사)한 텍스트를 모아 두었다가, 버튼 한 번으로 AI가 **이해하기 쉬운 정리 문서(Markdown)** 를 만들어 줍니다.
-Windows / macOS 모두 지원 (Linux X11도 대부분 동작).
+드래그하거나 복사한 텍스트를 모아 두었다가, 버튼 한 번으로 AI가 **이해하기 쉬운 정리 문서(Markdown)** 를 만들어 줍니다.
+Windows / macOS 지원.
 
 > **📌 안내**
-> - 이 프로젝트는 **제가 개인적으로 사용하기 위해 만든 도구**입니다. 필요에 따라 자유롭게 사용·수정하셔도 되지만, 개인 용도에 맞춰져 있어 모든 환경에서의 동작을 보장하지는 않습니다.
-> - 이 프로젝트의 코드와 문서는 **AI(Anthropic Claude, Claude Code)를 활용해 작성**되었습니다.
+> - **개인적으로 사용하려고 만든 도구**입니다. 자유롭게 사용·수정하셔도 되지만 모든 환경에서의 동작을 보장하지는 않습니다.
+> - 코드와 문서는 **AI(Anthropic Claude, Claude Code)를 활용해 작성**되었습니다.
 
 ## 주요 기능
 
-- **두 가지 수집 방식** — 드래그 후 단축키 / 복사할 때마다 자동 수집
-- **로컬 LLM 또는 클라우드 API** — Ollama, LM Studio 등 OpenAI 호환 서버, OpenAI, Claude, Gemini
-- **이해하기 쉬운 문서** — 핵심 요약 · 개념 설명 · 주제별 정리 · 용어집 구조로 재구성
-- **긴 자료도 OK** — 분량이 많으면 나눠 읽고 하나로 통합
-- 수집 항목 편집·순서 변경, 재실행 후에도 유지
+- **수집 방식 선택** — 드래그 후 단축키 / 복사할 때마다 자동 수집
+- **로컬 LLM · 클라우드 API** — Ollama, vLLM, LM Studio, OpenAI 호환, OpenAI, Claude, Gemini
+- **읽기 쉬운 문서** — 핵심 요약 · 개념 설명 · 주제별 정리 · 용어집
+- **긴 자료 자동 분할** — 나눠 읽고 하나로 통합
+- 라이트 / 다크 테마, 드래그로 순서 변경, 자동 저장
 
-## 설치 및 실행
+## 설치 · 실행
 
-필요: Python 3.10 이상 (macOS는 python.org 설치본 권장 — Tk 포함)
+Python 3.10 이상 필요 (macOS는 python.org 설치본 권장)
 
-```bash
-git clone <이 저장소 주소>
-cd drag_paper
-```
-
-- **Windows**: `run_windows.bat` 더블클릭
-- **macOS**: 터미널에서 `chmod +x run_mac.command` 한 번 실행 후 `run_mac.command` 더블클릭
+| OS | 실행 |
+|---|---|
+| Windows | `run_windows.bat` 더블클릭 |
+| macOS | `chmod +x run_mac.command` 후 `run_mac.command` 더블클릭 |
 
 직접 실행:
 ```bash
 python -m venv .venv
-.venv/bin/pip install -r requirements.txt      # Windows: .venv\Scripts\pip ...
+.venv/bin/pip install -r requirements.txt      # Windows: .venv\Scripts\pip
 .venv/bin/python app.py
 ```
 
 ## 사용법
 
-1. 텍스트를 모읍니다 (설정 → 수집 방식에서 선택)
-   - **드래그 후 단축키**: 텍스트를 드래그하고 단축키(기본: Windows `Ctrl+Alt+C`, Mac `Cmd+Shift+E`)를 누르면 수집. 기존 클립보드 내용은 자동 복원됩니다.
-   - **클립보드 감지**: 평소처럼 `Ctrl/Cmd+C`로 복사할 때마다 자동 수집.
-2. 목록에서 순서 변경(▲▼), 삭제, 내용 수정이 가능합니다.
-3. (선택) "문서 주제 / 추가 요청" 칸에 예: `운영체제 시험 대비용으로 정리` 입력
-4. **📄 정리 문서 만들기** → 저장 폴더(기본 `문서/DragPaper`)에 `.md` 파일로 저장되고 결과 창이 열립니다. 문서 끝에는 원본 수집 자료가 접힌 상태로 첨부됩니다.
+1. **수집** — 텍스트를 드래그하고 단축키 (기본 Windows `Ctrl + Alt + C`, Mac `⌘⇧E`)
+2. **정리** — 목록에서 끌어서 순서 변경, 오른쪽에서 바로 수정 (자동 저장)
+3. **생성** — 필요하면 주제 입력 후 **정리 문서 만들기** (`Ctrl/⌘ + Enter`)
 
-수집 항목은 앱을 껐다 켜도 유지됩니다.
+결과는 `문서/DragPaper` 폴더에 `.md` 파일로 저장됩니다 (원본 자료는 문서 끝에 접혀서 첨부).
 
-## AI(LLM) 설정
+| 단축키 | 동작 |
+|---|---|
+| `Ctrl/⌘ + Enter` | 정리 문서 만들기 |
+| `Ctrl/⌘ + ,` | 설정 |
+| `Delete` | 선택 항목 삭제 |
+| 우클릭 | 이동 · 복사 · 삭제 메뉴 |
 
-설정 → AI에서 제공자를 고르고 "연결 테스트"로 확인하세요.
+## AI 모델 설정
 
-| 제공자 | 기본 주소 | 비고 |
+**설정 → AI 모델**에서 종류를 고르고 → **목록 불러오기**로 모델 선택 → **연결 테스트**.
+
+| 종류 | 기본 주소 | 메모 |
 |---|---|---|
-| Ollama (로컬) | `http://localhost:11434` | `ollama pull llama3.1` 등으로 모델 설치 후 모델 이름 입력 |
-| OpenAI 호환 (로컬/기타) | `http://localhost:1234/v1` | LM Studio, vLLM, llama.cpp server, OpenRouter, Groq 등 |
-| OpenAI API | `https://api.openai.com/v1` | API 키 필요 |
-| Anthropic Claude API | `https://api.anthropic.com` | API 키 필요 |
-| Google Gemini API | `https://generativelanguage.googleapis.com/v1beta` | API 키 필요 |
+| Ollama | `http://localhost:11434` | `ollama pull <모델>` |
+| **vLLM** | `http://localhost:8000/v1` | 아래 참고 |
+| LM Studio | `http://localhost:1234/v1` | Local Server 시작 |
+| OpenAI 호환 (기타) | `http://localhost:8080/v1` | llama.cpp, OpenRouter, Groq 등 |
+| OpenAI / Claude / Gemini | 자동 입력 | API 키 필요 (비우면 환경변수 사용) |
 
-- 모델 이름은 자유롭게 바꿀 수 있습니다 (기본값은 예시).
-- API 키 칸을 비우면 환경변수 `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`를 사용합니다.
-- 수집량이 "한 번에 보낼 최대 글자 수"를 넘으면 자동으로 나눠 읽은 뒤 하나의 문서로 합칩니다. 로컬 모델의 컨텍스트가 작다면 이 값을 줄이세요 (예: 8000).
-- "추가 지시사항"에 문서 스타일을 적어두면 매번 반영됩니다.
+### vLLM 사용하기
 
-## 단축키 형식
-
-`<ctrl>`, `<alt>`, `<shift>`, `<cmd>`(Mac Command / Win 키) + 일반 키를 `+`로 연결합니다.
-예: `<ctrl>+<alt>+c`, `<ctrl>+<shift>+<space>`, `<cmd>+<shift>+e`, `<f9>`
+1. 서버에서 실행
+   ```bash
+   vllm serve Qwen/Qwen2.5-7B-Instruct --host 0.0.0.0 --port 8000 --api-key <비밀값>
+   ```
+2. 앱 설정
+   - 종류: **vLLM**
+   - 주소: `http://<서버IP>:8000/v1` (같은 PC면 `localhost`)
+   - API 키: `--api-key`로 지정한 값 (안 썼으면 비워두기)
+   - 모델: **목록 불러오기**로 선택
+3. 팁
+   - Instruct / Chat 모델을 쓰세요 (base 모델은 오류).
+   - 컨텍스트가 작으면 **고급 → 분할 기준**을 줄이세요 (8K 토큰 ≈ 6000~8000자).
+   - 인터넷 너머 서버는 SSH 터널(`ssh -L 8000:localhost:8000 user@서버`) 또는 VPN을 권장합니다.
 
 ## macOS 권한
 
-처음 실행 시 **시스템 설정 → 개인정보 보호 및 보안**에서 앱을 실행한 프로그램(터미널, iTerm, VS Code 등)에
-- **손쉬운 사용(Accessibility)** — 복사 키 입력 전송
-- **입력 모니터링(Input Monitoring)** — 전역 단축키 감지
+**시스템 설정 → 개인정보 보호 및 보안**에서 앱을 실행한 프로그램(터미널 등)에
+**손쉬운 사용**, **입력 모니터링**을 허용한 뒤 다시 실행하세요. (복사 감지 모드는 권한 불필요)
 
-권한을 허용한 뒤 앱을 다시 실행하세요. (클립보드 감지 모드는 권한이 필요 없습니다.)
-Mac에서 Option 조합(예: Option+C → ç)은 인식이 불안정하니 Cmd/Ctrl 조합을 권장합니다.
+## 참고
 
-## 저장 위치
-
-- 설정/수집 항목: Windows `%APPDATA%\DragPaper`, macOS `~/Library/Application Support/DragPaper`
-- API 키는 위 설정 파일(config.json)에 평문으로 저장됩니다. 공용 PC라면 환경변수 사용을 권장합니다.
-
-## 알려진 제한
-
-- 단축키 수집은 선택 영역을 `Ctrl/Cmd+C`로 복사하는 방식이라, 복사를 막아둔 웹페이지/앱에서는 수집되지 않습니다.
-- 클립보드에 이미지가 있던 상태에서 단축키 수집을 하면 이미지는 복원되지 않습니다 (텍스트만 복원).
+- 설정·수집 항목 위치: Windows `%APPDATA%\DragPaper`, macOS `~/Library/Application Support/DragPaper`
+- API 키는 설정 파일에 평문 저장됩니다. 공용 PC라면 환경변수를 쓰세요.
+- 복사를 막은 웹페이지에서는 단축키 수집이 되지 않습니다.
+- 클립보드에 있던 이미지는 단축키 수집 후 복원되지 않습니다 (텍스트만 복원).
 
 ## 프로젝트 구조
 
 ```
-app.py            GUI (tkinter)
-collector.py      단축키 수집 / 클립보드 감지
-llm.py            LLM 제공자별 호출, 프롬프트, 긴 자료 분할 정리
-config.py         설정·수집 항목 저장
+app.py            메인 창
+ui_settings.py    설정 창
+ui_result.py      결과 창
+ui_markdown.py    Markdown 렌더링
+ui_theme.py       테마 · 폰트
+collector.py      단축키 수집 · 클립보드 감지 · 단축키 녹화
+llm.py            LLM 호출 · 프롬프트 · 분할 정리
+config.py         설정 · 수집 항목 저장
 tests/            단위 테스트 (pytest)
-run_windows.bat   Windows 실행 스크립트
-run_mac.command   macOS 실행 스크립트
 ```
 
 ## 개발
@@ -110,7 +112,7 @@ pip install -r requirements-dev.txt
 python -m pytest tests
 ```
 
-자세한 내용은 [CONTRIBUTING.md](CONTRIBUTING.md), 변경 이력은 [CHANGELOG.md](CHANGELOG.md)를 참고하세요.
+변경 이력: [CHANGELOG.md](CHANGELOG.md)
 
 ## 라이선스
 

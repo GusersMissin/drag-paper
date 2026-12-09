@@ -49,7 +49,7 @@ def make_cfg(provider, **kw):
         "provider": provider,
         "base_url": llm.PROVIDERS[provider]["base_url"],
         "api_key": "test-key",
-        "model": "m",
+        "model": llm.PROVIDERS[provider]["model"] or "m",
         "temperature": 0.3,
         "max_chars_per_request": 100000,
         "timeout_sec": 10,
@@ -66,6 +66,8 @@ ITEMS = [{"text": f"조각 {i} " + "가" * 50} for i in range(10)]
 @pytest.mark.parametrize("provider,expected,path", [
     ("openai", "openai", "/chat/completions"),
     ("openai_compatible", "openai", "/chat/completions"),
+    ("vllm", "openai", "/chat/completions"),
+    ("lmstudio", "openai", "/chat/completions"),
     ("anthropic", "anthropic", "/v1/messages"),
     ("gemini", "gemini", ":generateContent"),
     ("ollama", "ollama", "/api/chat"),
@@ -120,6 +122,37 @@ def test_http_error(monkeypatch):
     monkeypatch.setattr(llm.requests, "post", lambda *a, **k: FakeResponse({"error": "bad"}, 401))
     with pytest.raises(llm.LLMError, match="HTTP 401"):
         llm.chat(make_cfg("openai"), "s", "u")
+
+
+def test_empty_model_raises(calls):
+    with pytest.raises(llm.LLMError, match="모델"):
+        llm.chat(make_cfg("vllm", model=""), "s", "u")
+    assert calls == []
+
+
+def test_vllm_default_port():
+    assert llm.PROVIDERS["vllm"]["base_url"].endswith(":8000/v1")
+
+
+@pytest.mark.parametrize("provider,payload,url_part,expected", [
+    ("vllm", {"data": [{"id": "Qwen/Qwen2.5-7B-Instruct"}]}, "/v1/models", ["Qwen/Qwen2.5-7B-Instruct"]),
+    ("ollama", {"models": [{"name": "llama3.1:latest"}, {"name": "gemma2"}]}, "/api/tags",
+     ["gemma2", "llama3.1:latest"]),
+    ("anthropic", {"data": [{"id": "claude-x"}]}, "/v1/models", ["claude-x"]),
+    ("gemini", {"models": [
+        {"name": "models/gemini-a", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/embed-b", "supportedGenerationMethods": ["embedContent"]}]}, "/models", ["gemini-a"]),
+])
+def test_list_models(monkeypatch, provider, payload, url_part, expected):
+    seen = {}
+
+    def fake_get(url, headers=None, timeout=None):
+        seen["url"] = url
+        return FakeResponse(payload)
+
+    monkeypatch.setattr(llm.requests, "get", fake_get)
+    assert llm.list_models(make_cfg(provider)) == expected
+    assert url_part in seen["url"]
 
 
 def test_connection_error(monkeypatch):

@@ -3,36 +3,70 @@ import os
 
 import requests
 
+# api: 실제 요청 형식 ("openai" 형식은 OpenAI·vLLM·LM Studio 등이 공유)
 PROVIDERS = {
     "ollama": {
-        "label": "Ollama (로컬)",
+        "label": "Ollama",
+        "api": "ollama",
         "base_url": "http://localhost:11434",
         "model": "llama3.1",
         "env": None,
+        "local": True,
+        "hint": "로컬 실행 · ollama pull <모델> 후 사용",
+    },
+    "vllm": {
+        "label": "vLLM",
+        "api": "openai",
+        "base_url": "http://localhost:8000/v1",
+        "model": "",
+        "env": None,
+        "local": True,
+        "hint": "서버: vllm serve <모델> --host 0.0.0.0 · 주소: http://<서버IP>:8000/v1",
+    },
+    "lmstudio": {
+        "label": "LM Studio",
+        "api": "openai",
+        "base_url": "http://localhost:1234/v1",
+        "model": "",
+        "env": None,
+        "local": True,
+        "hint": "LM Studio에서 Local Server 시작 후 사용",
     },
     "openai_compatible": {
-        "label": "OpenAI 호환 (LM Studio·vLLM·llama.cpp 등 로컬/기타)",
-        "base_url": "http://localhost:1234/v1",
-        "model": "local-model",
+        "label": "OpenAI 호환 (기타)",
+        "api": "openai",
+        "base_url": "http://localhost:8080/v1",
+        "model": "",
         "env": None,
+        "local": True,
+        "hint": "llama.cpp, OpenRouter, Groq 등 /v1 형식 API",
     },
     "openai": {
-        "label": "OpenAI API",
+        "label": "OpenAI",
+        "api": "openai",
         "base_url": "https://api.openai.com/v1",
         "model": "gpt-4o-mini",
         "env": "OPENAI_API_KEY",
+        "local": False,
+        "hint": "API 키 필요",
     },
     "anthropic": {
-        "label": "Anthropic Claude API",
+        "label": "Claude (Anthropic)",
+        "api": "anthropic",
         "base_url": "https://api.anthropic.com",
         "model": "claude-sonnet-5-5",
         "env": "ANTHROPIC_API_KEY",
+        "local": False,
+        "hint": "API 키 필요",
     },
     "gemini": {
-        "label": "Google Gemini API",
+        "label": "Gemini (Google)",
+        "api": "gemini",
         "base_url": "https://generativelanguage.googleapis.com/v1beta",
         "model": "gemini-2.0-flash",
         "env": "GEMINI_API_KEY",
+        "local": False,
+        "hint": "API 키 필요",
     },
 }
 
@@ -62,15 +96,60 @@ def _post(url, headers, body, timeout):
         raise LLMError(f"응답을 해석할 수 없습니다: {r.text[:500]}") from e
 
 
-def chat(cfg: dict, system: str, user: str) -> str:
-    provider = cfg["provider"]
+def _api(cfg):
+    p = PROVIDERS.get(cfg["provider"])
+    if not p:
+        raise LLMError(f"알 수 없는 제공자: {cfg['provider']}")
+    return p["api"]
+
+
+def _get(url, headers, timeout=15):
+    try:
+        r = requests.get(url, headers=headers, timeout=timeout)
+    except requests.RequestException as e:
+        raise LLMError(f"서버에 연결할 수 없습니다: {e}") from e
+    if r.status_code >= 400:
+        raise LLMError(f"HTTP {r.status_code}: {r.text[:500]}")
+    try:
+        return r.json()
+    except ValueError as e:
+        raise LLMError(f"응답을 해석할 수 없습니다: {r.text[:300]}") from e
+
+
+def list_models(cfg: dict) -> list:
+    """서버/API에서 사용 가능한 모델 이름 목록을 가져온다."""
+    api = _api(cfg)
     base = cfg["base_url"].rstrip("/")
-    model = cfg["model"]
+    key = _api_key(cfg)
+    try:
+        if api == "openai":
+            headers = {"Authorization": f"Bearer {key}"} if key else {}
+            names = [m["id"] for m in _get(f"{base}/models", headers)["data"]]
+        elif api == "ollama":
+            names = [m["name"] for m in _get(f"{base}/api/tags", {})["models"]]
+        elif api == "anthropic":
+            data = _get(f"{base}/v1/models?limit=100", {"x-api-key": key, "anthropic-version": "2023-06-01"})
+            names = [m["id"] for m in data["data"]]
+        else:  # gemini
+            data = _get(f"{base}/models?pageSize=200", {"x-goog-api-key": key})
+            names = [m["name"].removeprefix("models/") for m in data.get("models", [])
+                     if "generateContent" in m.get("supportedGenerationMethods", [])]
+    except (KeyError, TypeError) as e:
+        raise LLMError("모델 목록 형식을 해석할 수 없습니다.") from e
+    return sorted(set(names))
+
+
+def chat(cfg: dict, system: str, user: str) -> str:
+    api = _api(cfg)
+    base = cfg["base_url"].rstrip("/")
+    model = (cfg.get("model") or "").strip()
+    if not model:
+        raise LLMError("모델 이름이 비어 있습니다. 설정에서 모델을 선택하세요.")
     temp = float(cfg.get("temperature", 0.3))
     timeout = int(cfg.get("timeout_sec", 600))
     key = _api_key(cfg)
 
-    if provider in ("openai", "openai_compatible"):
+    if api == "openai":
         headers = {"Content-Type": "application/json"}
         if key:
             headers["Authorization"] = f"Bearer {key}"
@@ -84,7 +163,7 @@ def chat(cfg: dict, system: str, user: str) -> str:
         except (KeyError, IndexError, TypeError) as e:
             raise LLMError(f"예상치 못한 응답: {str(data)[:500]}") from e
 
-    if provider == "anthropic":
+    if api == "anthropic":
         if not key:
             raise LLMError("Anthropic API 키가 필요합니다.")
         data = _post(f"{base}/v1/messages", {
@@ -103,7 +182,7 @@ def chat(cfg: dict, system: str, user: str) -> str:
         except (KeyError, TypeError) as e:
             raise LLMError(f"예상치 못한 응답: {str(data)[:500]}") from e
 
-    if provider == "gemini":
+    if api == "gemini":
         if not key:
             raise LLMError("Gemini API 키가 필요합니다.")
         data = _post(f"{base}/models/{model}:generateContent", {
@@ -120,7 +199,7 @@ def chat(cfg: dict, system: str, user: str) -> str:
         except (KeyError, IndexError, TypeError) as e:
             raise LLMError(f"예상치 못한 응답: {str(data)[:500]}") from e
 
-    if provider == "ollama":
+    if api == "ollama":
         data = _post(f"{base}/api/chat", {"Content-Type": "application/json"}, {
             "model": model,
             "stream": False,
@@ -132,7 +211,7 @@ def chat(cfg: dict, system: str, user: str) -> str:
         except (KeyError, TypeError) as e:
             raise LLMError(f"예상치 못한 응답: {str(data)[:500]}") from e
 
-    raise LLMError(f"알 수 없는 제공자: {provider}")
+    raise LLMError(f"알 수 없는 API 형식: {api}")
 
 
 # ---------------------------------------------------------------- prompts

@@ -37,6 +37,81 @@ def validate_hotkey(hotkey: str) -> None:
     keyboard.HotKey.parse(hotkey)
 
 
+_PRETTY_WIN = {"ctrl": "Ctrl", "alt": "Alt", "shift": "Shift", "cmd": "Win"}
+_PRETTY_MAC = {"ctrl": "⌃", "alt": "⌥", "shift": "⇧", "cmd": "⌘"}
+
+
+def pretty_hotkey(hotkey: str, mac: bool = IS_MAC) -> str:
+    """'<ctrl>+<alt>+c' → 'Ctrl + Alt + C' (맥: '⌃⌥C')."""
+    names = _PRETTY_MAC if mac else _PRETTY_WIN
+    out = []
+    for part in hotkey.split("+"):
+        p = part.strip()
+        if p.startswith("<") and p.endswith(">"):
+            k = p[1:-1].lower()
+            out.append(names.get(k, k.capitalize() if len(k) > 1 else k.upper()))
+        else:
+            out.append(p.upper())
+    return "".join(out) if mac else " + ".join(out)
+
+
+_MOD_NAME = {
+    K.ctrl: "ctrl", K.ctrl_l: "ctrl", K.ctrl_r: "ctrl",
+    K.alt: "alt", K.alt_l: "alt", K.alt_r: "alt",
+    K.shift: "shift", K.shift_l: "shift", K.shift_r: "shift",
+    K.cmd: "cmd", K.cmd_l: "cmd", K.cmd_r: "cmd",
+}
+if hasattr(K, "alt_gr"):
+    _MOD_NAME[K.alt_gr] = "alt"
+_MOD_ORDER = ["ctrl", "alt", "shift", "cmd"]
+
+
+class HotkeyRecorder:
+    """사용자가 누른 키 조합을 pynput 형식 문자열로 기록 (Esc = 취소)."""
+
+    def __init__(self, on_done):
+        self.on_done = on_done  # on_done(hotkey_str | None)
+        self._mods = set()
+        self._listener = None
+
+    def start(self):
+        self._listener = keyboard.Listener(on_press=self._press, on_release=self._release)
+        self._listener.daemon = True
+        self._listener.start()
+
+    def stop(self):
+        if self._listener:
+            self._listener.stop()
+            self._listener = None
+
+    def _release(self, key):
+        self._mods.discard(_MOD_NAME.get(key))
+
+    def _press(self, key):
+        if key in _MOD_NAME:
+            self._mods.add(_MOD_NAME[key])
+            return None
+        if key == K.esc:
+            self.on_done(None)
+            return False
+        name = None
+        if isinstance(key, K):
+            name = f"<{key.name}>"
+        elif isinstance(key, keyboard.KeyCode):
+            vk = getattr(key, "vk", None)
+            if SYSTEM == "Windows" and vk and (0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39):
+                name = chr(vk).lower()
+            elif key.char and key.char.isprintable() and key.char.isascii():
+                name = key.char.lower()
+        if not name:
+            return None  # 인식 못 한 키(Option 특수문자 등)는 무시하고 계속 대기
+        mods = [f"<{m}>" for m in _MOD_ORDER if m in self._mods]
+        if not mods and not name.startswith("<f"):
+            return None  # 보조키 없는 일반 글자는 단축키로 부적합 (F키는 허용)
+        self.on_done("+".join(mods + [name]))
+        return False
+
+
 class HotkeyCollector:
     """전역 단축키가 눌리면 현재 선택 영역을 복사(Ctrl/Cmd+C)해서 가져온다."""
 
