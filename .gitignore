@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Build (PyInstaller 등)
+build/
+dist/
+*.spec
+
+# Local settings / secrets
+.env
+config.json
+items.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
