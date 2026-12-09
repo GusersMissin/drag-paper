@@ -75,6 +75,14 @@ class LLMError(Exception):
     pass
 
 
+def profile_label(p: dict) -> str:
+    """프로필 표시 이름: 직접 지은 이름, 없으면 '종류 · 모델'."""
+    if (p.get("name") or "").strip():
+        return p["name"].strip()
+    kind = PROVIDERS.get(p.get("provider"), {}).get("label", p.get("provider", ""))
+    return f"{kind} · {p.get('model') or '모델 미설정'}"
+
+
 def _api_key(cfg):
     key = (cfg.get("api_key") or "").strip()
     env = PROVIDERS.get(cfg["provider"], {}).get("env")

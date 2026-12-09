@@ -114,9 +114,9 @@ class App:
         self.progress = ttk.Progressbar(st, mode="indeterminate", length=120)
         self.progress_lbl = ttk.Label(st, text="", style="Muted.TLabel")
         self.progress_lbl.pack(side="left")
-        self.ai_lbl = ttk.Label(st, text="", style="Muted.TLabel", cursor="hand2")
-        self.ai_lbl.pack(side="right")
-        self.ai_lbl.bind("<Button-1>", lambda e: self.open_settings(tab="ai"))
+        self.manage_lbl = ttk.Label(st, text="모델 관리 ›", style="Muted.TLabel", cursor="hand2")
+        self.manage_lbl.pack(side="right")
+        self.manage_lbl.bind("<Button-1>", lambda e: self.open_settings(tab="ai"))
 
         foot = ttk.Frame(self.root, padding=(20, 14, 20, 8))
         foot.pack(side="bottom", fill="x")
@@ -124,6 +124,11 @@ class App:
                                         muted=self.theme.c["muted"])
         self.request.pack(side="left", fill="x", expand=True, ipady=3)
         self.request.bind("<Return>", lambda e: self._generate())
+        # 사용할 모델 빠른 교체
+        self.model_var = tk.StringVar()
+        self.model_cb = ttk.Combobox(foot, textvariable=self.model_var, state="readonly", width=26)
+        self.model_cb.pack(side="left", padx=(10, 0), ipady=3)
+        self.model_cb.bind("<<ComboboxSelected>>", self._model_switched)
         self.gen_btn = ttk.Button(foot, text="정리 문서 만들기", style="Accent.TButton", width=16,
                                   command=self._generate)
         self.gen_btn.pack(side="left", padx=(10, 0), ipady=3)
@@ -196,9 +201,21 @@ class App:
             self.status_lbl.configure(text="● 수집 중", style="StatusOn.TLabel")
         self.hotkey_lbl.configure(text=pretty_hotkey(self.cfg["hotkey"]) if hk else "복사 감지")
         self.toggle_btn.configure(text="일시정지" if self.collecting else "다시 시작")
-        p = llm.PROVIDERS.get(self.cfg["provider"], {}).get("label", self.cfg["provider"])
-        model = self.cfg.get("model") or "모델 미설정"
-        self.ai_lbl.configure(text=f"AI · {p} · {model}")
+        profiles = self.cfg["profiles"]
+        self.model_cb.configure(values=[llm.profile_label(p) for p in profiles])
+        active = C.active_profile(self.cfg)
+        self.model_cb.current(profiles.index(active))
+
+    def _model_switched(self, _e=None):
+        idx = self.model_cb.current()
+        if idx < 0:
+            return
+        p = self.cfg["profiles"][idx]
+        if p["id"] != self.cfg["active_profile"]:
+            self.cfg["active_profile"] = p["id"]
+            C.save_config(self.cfg)
+            self._toast(f"AI 모델 · {llm.profile_label(p)}")
+        self.model_cb.selection_clear()
 
     def _empty_text(self):
         if self.cfg["capture_mode"] == "hotkey":
@@ -487,18 +504,21 @@ class App:
         if not items:
             self._toast("먼저 텍스트를 수집하세요", "warn")
             return
-        if not (self.cfg.get("model") or "").strip():
-            messagebox.showinfo("모델 설정", "AI 모델이 설정되지 않았어요.\n설정 > AI 모델에서 선택하세요.")
+        cfg = C.llm_config(self.cfg)
+        label = llm.profile_label(C.active_profile(self.cfg))
+        if not (cfg.get("model") or "").strip():
+            messagebox.showinfo("모델 설정", f"'{label}'에 모델 이름이 없어요.\n설정 > AI 모델에서 선택하세요.")
             self.open_settings(tab="ai")
             return
         self.generating = True
         self.gen_token += 1
         token = self.gen_token
         self.gen_btn.configure(text="취소", style="TButton")
+        self.model_cb.configure(state="disabled")
         self.progress.pack(side="left", padx=(0, 10), before=self.progress_lbl)
         self.progress.start(12)
-        self.progress_lbl.configure(text="AI에 보내는 중…")
-        cfg, request = dict(self.cfg), self.request.value()
+        self.progress_lbl.configure(text=f"{label}에 보내는 중…")
+        request = self.request.value()
 
         def work():
             start = time.time()
@@ -513,6 +533,7 @@ class App:
 
     def _end_generating(self, text):
         self.generating = False
+        self.model_cb.configure(state="readonly")
         self.progress.stop()
         self.progress.pack_forget()
         self.gen_btn.configure(text="정리 문서 만들기", style="Accent.TButton")

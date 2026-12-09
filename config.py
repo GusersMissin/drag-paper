@@ -2,6 +2,7 @@
 import json
 import os
 import platform
+import uuid
 from pathlib import Path
 
 APP_NAME = "DragPaper"
@@ -35,14 +36,9 @@ DEFAULT_CONFIG = {
     "ignore_duplicates": True,
     "min_chars": 2,
     "show_toast": True,
-    # LLM
-    "provider": "ollama",              # openai | anthropic | gemini | ollama | openai_compatible
-    "base_url": "http://localhost:11434",
-    "api_key": "",
-    "model": "llama3.1",
-    "temperature": 0.3,
-    "max_chars_per_request": 40000,    # 이보다 길면 나눠서 정리 후 합침
-    "timeout_sec": 600,
+    # LLM: 여러 모델 설정(프로필)을 등록해 두고 골라서 사용
+    "profiles": [],
+    "active_profile": "",
     # 문서
     "output_language": "한국어",
     "output_dir": str(Path.home() / "Documents" / "DragPaper"),
@@ -51,6 +47,54 @@ DEFAULT_CONFIG = {
     "theme": "system",                 # system | light | dark
     "window_geometry": "",
 }
+
+
+# 모델 프로필 하나가 가지는 값
+PROFILE_DEFAULTS = {
+    "name": "",
+    "provider": "ollama",              # llm.PROVIDERS 의 키
+    "base_url": "http://localhost:11434",
+    "api_key": "",
+    "model": "llama3.1",
+    "temperature": 0.3,
+    "max_chars_per_request": 40000,    # 이보다 길면 나눠서 정리 후 합침
+    "timeout_sec": 600,
+}
+PROFILE_KEYS = tuple(k for k in PROFILE_DEFAULTS if k != "name")
+
+
+def make_profile(**kw) -> dict:
+    p = dict(PROFILE_DEFAULTS, id=uuid.uuid4().hex)
+    p.update({k: v for k, v in kw.items() if k in PROFILE_DEFAULTS})
+    return p
+
+
+def normalize(cfg: dict) -> dict:
+    """예전 단일 모델 설정을 프로필로 옮기고, 프로필 값/선택을 정리."""
+    legacy = {k: cfg.pop(k) for k in PROFILE_KEYS if k in cfg}
+    profiles = cfg.get("profiles") or []
+    if not profiles:
+        profiles = [make_profile(**legacy)]
+    for p in profiles:
+        for k, v in PROFILE_DEFAULTS.items():
+            p.setdefault(k, v)
+        p.setdefault("id", uuid.uuid4().hex)
+    cfg["profiles"] = profiles
+    if cfg.get("active_profile") not in {p["id"] for p in profiles}:
+        cfg["active_profile"] = profiles[0]["id"]
+    return cfg
+
+
+def active_profile(cfg: dict) -> dict:
+    return next((p for p in cfg["profiles"] if p["id"] == cfg["active_profile"]), cfg["profiles"][0])
+
+
+def llm_config(cfg: dict, profile: dict | None = None) -> dict:
+    """LLM 호출용 설정: 공통 설정(언어·추가 요청 등) + 선택된 프로필 값."""
+    p = profile or active_profile(cfg)
+    out = {k: v for k, v in cfg.items() if k not in ("profiles", "active_profile")}
+    out.update({k: p[k] for k in PROFILE_KEYS})
+    return out
 
 
 def _atomic_write(path: Path, data) -> None:
@@ -66,7 +110,7 @@ def load_config() -> dict:
             cfg.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
         except (OSError, json.JSONDecodeError):
             pass
-    return cfg
+    return normalize(cfg)
 
 
 def save_config(cfg: dict) -> None:
