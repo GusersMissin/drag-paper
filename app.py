@@ -76,6 +76,9 @@ class App:
         self.generating = False
         self._save_job = None
         self._drag = None
+        self._undo = []  # 수집함 스냅샷 (실행 취소용)
+        self._redo = []  # 되돌린 스냅샷 (다시 실행용)
+        self._edit_snap_id = None
 
         self.theme = Theme(root)
         self.theme.apply(self.cfg.get("theme", "system"))
@@ -143,6 +146,14 @@ class App:
         ttk.Label(lh, text="수집함", style="Section.TLabel").pack(side="left")
         self.count_lbl = ttk.Label(lh, text="", style="Muted.TLabel")
         self.count_lbl.pack(side="left", padx=8)
+        # 삭제·병합 등 자주 쓰는 버튼과 떨어뜨려 실수로 누르지 않게 함 (먼저 배치해 좁아져도 안 잘림)
+        ttk.Button(lh, text="모두 비우기", command=self.clear_all).pack(side="right")
+        self.redo_btn = ttk.Button(lh, text="↷", width=3, command=self.redo, state="disabled")
+        self.redo_btn.pack(side="right", padx=(4, 14))
+        self.undo_btn = ttk.Button(lh, text="↶", width=3, command=self.undo, state="disabled")
+        self.undo_btn.pack(side="right")
+        self._tooltip(self.undo_btn, f"실행 취소 ({MOD_LABEL}+Z)")
+        self._tooltip(self.redo_btn, f"다시 실행 ({MOD_LABEL}+Y)")
 
         tf = ttk.Frame(left)
         tf.pack(fill="both", expand=True)
@@ -160,6 +171,9 @@ class App:
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_select())
         self.tree.bind("<Delete>", lambda e: self._delete_selected())
         self.tree.bind("<BackSpace>", lambda e: self._delete_selected())
+        self.tree.bind(f"<{MOD}-z>", lambda e: self.undo())
+        self.tree.bind(f"<{MOD}-y>", lambda e: self.redo())
+        self.tree.bind(f"<{MOD}-Shift-Z>", lambda e: self.redo())
         self.tree.bind("<ButtonPress-1>", self._drag_start)
         self.tree.bind("<B1-Motion>", self._drag_motion)
         self.tree.bind("<ButtonRelease-1>", self._drag_end)
@@ -172,8 +186,9 @@ class App:
         lb.pack(fill="x", pady=(10, 0))
         ttk.Button(lb, text="붙여넣기", command=self._add_from_clipboard).pack(side="left")
         ttk.Button(lb, text="메모 추가", command=self._add_memo).pack(side="left", padx=6)
-        ttk.Button(lb, text="비우기", command=self.clear_all).pack(side="right")
-        ttk.Button(lb, text="삭제", command=self._delete_selected).pack(side="right", padx=6)
+        ttk.Button(lb, text="삭제", command=self._delete_selected).pack(side="right")
+        self.merge_btn = ttk.Button(lb, text="병합", command=self._merge_selected, state="disabled")
+        self.merge_btn.pack(side="right", padx=6)
         pane.add(left, weight=1)
 
         right = ttk.Frame(pane, style="Card.TFrame", padding=12)
@@ -189,6 +204,28 @@ class App:
         self.detail.pack(fill="both", expand=True)
         self.detail.bind("<<Modified>>", self._on_detail_modified)
         pane.add(right, weight=1)
+
+    def _tooltip(self, widget, text):
+        tip = []
+
+        def hide(_e=None):
+            while tip:
+                tip.pop().destroy()
+
+        def show(_e=None):
+            hide()
+            c = self.theme.c
+            t = tk.Toplevel(widget)
+            t.overrideredirect(True)
+            t.attributes("-topmost", True)
+            tk.Label(t, text=text, bg=c["toast_bg"], fg=c["toast_fg"], padx=8, pady=4,
+                     font=self.theme.font).pack()
+            t.geometry(f"+{widget.winfo_rootx()}+{widget.winfo_rooty() + widget.winfo_height() + 4}")
+            tip.append(t)
+
+        widget.bind("<Enter>", show, add="+")
+        widget.bind("<Leave>", hide, add="+")
+        widget.bind("<ButtonPress>", hide, add="+")
 
     def _theme_changed(self):
         self.request.set_muted(self.theme.c["muted"])
@@ -254,6 +291,8 @@ class App:
         self._flush_detail()
         self._drop_empty_memos(keep=self._sel_ids())
         ids = self._sel_ids()
+        self._edit_snap_id = None
+        self.merge_btn.configure(state="normal" if len(ids) >= 2 else "disabled")
         self.detail.configure(state="normal")
         self.detail.delete("1.0", "end")
         self.saved_lbl.configure(text="")
@@ -288,6 +327,9 @@ class App:
             return
         text = self.detail.get("1.0", "end-1c")
         if text != it["text"]:
+            if self._edit_snap_id != it["id"]:  # 한 번의 편집은 한 단계로 되돌림
+                self._push_undo()
+                self._edit_snap_id = it["id"]
             it["text"] = text
             C.save_items(self.items)
             idx = self.items.index(it) + 1
@@ -302,6 +344,53 @@ class App:
         if len(self.items) != before:
             C.save_items(self.items)
             self.root.after_idle(lambda: self._refresh(select_id=keep[0] if keep else None))
+
+    # ================================================================= undo
+    def _snapshot(self):
+        return [dict(it) for it in self.items]
+
+    def _update_history_btns(self):
+        self.undo_btn.configure(state="normal" if self._undo else "disabled")
+        self.redo_btn.configure(state="normal" if self._redo else "disabled")
+
+    def _push_undo(self):
+        """수집함을 바꾸기 직전에 호출. 새 변경이 생기면 다시 실행 기록은 버린다."""
+        self._undo.append(self._snapshot())
+        del self._undo[:-50]
+        self._redo.clear()
+        self._edit_snap_id = None
+        self._update_history_btns()
+
+    def undo(self):
+        self._step(self._undo, self._redo, "↶  되돌렸어요")
+
+    def redo(self):
+        self._step(self._redo, self._undo, "↷  다시 실행했어요")
+
+    def _step(self, src, dst, msg):
+        self._flush_detail()
+        current = self._snapshot()
+        snap = None
+        while src:  # 현재와 똑같은 기록(예: 버려진 빈 메모)은 건너뜀
+            snap = src.pop()
+            if snap != current:
+                break
+            snap = None
+        self._edit_snap_id = None
+        if snap is None:
+            self._update_history_btns()
+            return
+        dst.append(current)
+        self._update_history_btns()
+        keep = [i for i in self._sel_ids() if any(it["id"] == i for it in snap)]
+        self._save_job = None
+        self.items = snap
+        C.save_items(self.items)
+        self._refresh()
+        if keep:
+            self.tree.selection_set(keep)
+            self.tree.see(keep[0])
+        self._toast(msg)
 
     # ======================================================= drag reorder
     def _drag_start(self, e):
@@ -322,6 +411,7 @@ class App:
         self.tree.configure(cursor="")
         order = list(self.tree.get_children())
         if order != [it["id"] for it in self.items]:
+            self._push_undo()
             pos = {iid: i for i, iid in enumerate(order)}
             self.items.sort(key=lambda it: pos[it["id"]])
             C.save_items(self.items)
@@ -336,6 +426,7 @@ class App:
         i = self.items.index(it)
         j = i + d
         if 0 <= j < len(self.items):
+            self._push_undo()
             self.items[i], self.items[j] = self.items[j], self.items[i]
             C.save_items(self.items)
             self._refresh(select_id=it["id"])
@@ -350,6 +441,8 @@ class App:
         m.add_command(label="위로 이동", command=lambda: self._move(-1))
         m.add_command(label="아래로 이동", command=lambda: self._move(1))
         m.add_separator()
+        if len(self._sel_ids()) >= 2:
+            m.add_command(label=f"{len(self._sel_ids())}개 병합", command=self._merge_selected)
         m.add_command(label="내용 복사", command=self._copy_selected)
         m.add_command(label="삭제", command=self._delete_selected)
         m.tk_popup(e.x_root, e.y_root)
@@ -403,6 +496,7 @@ class App:
             return False
         it = {"id": uuid.uuid4().hex, "text": text, "source": source,
               "time": datetime.now().isoformat(timespec="seconds")}
+        self._push_undo()
         self.items.append(it)
         C.save_items(self.items)
         self._refresh(select_id=it["id"])
@@ -461,11 +555,30 @@ class App:
         if not ids:
             return
         idx = min(i for i, it in enumerate(self.items) if it["id"] in ids)
-        self._save_job = None
+        self._flush_detail()
+        self._push_undo()
         self.items = [it for it in self.items if it["id"] not in ids]
         C.save_items(self.items)
         nxt = self.items[min(idx, len(self.items) - 1)]["id"] if self.items else None
         self._refresh(select_id=nxt)
+
+    def _merge_selected(self):
+        """선택한 블록들을 목록 순서대로 이어 붙여 하나로 만든다."""
+        ids = set(self._sel_ids())
+        picked = [it for it in self.items if it["id"] in ids]
+        if len(picked) < 2:
+            self._toast(f"병합할 블록을 두 개 이상 선택하세요 ({MOD_LABEL}/Shift + 클릭)", "warn")
+            return
+        self._flush_detail()
+        self._push_undo()
+        merged = dict(picked[0], id=uuid.uuid4().hex,
+                      text="\n\n".join(it["text"].strip("\r\n") for it in picked if it["text"].strip()))
+        idx = self.items.index(picked[0])
+        self.items = [it for it in self.items if it["id"] not in ids]
+        self.items.insert(idx, merged)
+        C.save_items(self.items)
+        self._refresh(select_id=merged["id"])
+        self._toast(f"✓  {len(picked)}개를 하나로 병합했어요")
 
     def _copy_selected(self):
         texts = [it["text"] for it in self.items if it["id"] in self._sel_ids()]
@@ -474,8 +587,9 @@ class App:
 
     def clear_all(self):
         if self.items and messagebox.askyesno("비우기", f"수집한 {len(self.items)}개를 모두 지울까요?"):
-            self._save_job = None
-            self.items.clear()
+            self._flush_detail()
+            self._push_undo()
+            self.items = []
             C.save_items(self.items)
             self._refresh()
 
@@ -489,6 +603,7 @@ class App:
     def _add_memo(self):
         it = {"id": uuid.uuid4().hex, "text": "", "source": "manual",
               "time": datetime.now().isoformat(timespec="seconds")}
+        self._push_undo()
         self.items.append(it)
         self._refresh(select_id=it["id"])
         self.root.after_idle(self.detail.focus_set)
